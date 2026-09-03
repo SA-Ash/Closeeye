@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../theme/fonts.dart';
 import '../../theme/palette.dart';
 import '../../theme/sizes.dart';
+import 'spinner.dart';
 import 'tappable.dart';
 
 class ProviderButton extends StatelessWidget {
@@ -12,17 +13,19 @@ class ProviderButton extends StatelessWidget {
     required this.mark,
     this.filled = false,
     this.onTap,
+    this.busy = false,
   });
 
   final String label;
   final Widget mark;
   final bool filled;
   final VoidCallback? onTap;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
     return Tappable(
-      onTap: onTap,
+      onTap: busy ? null : onTap,
       label: label,
       child: Container(
         height: Sizes.fieldH,
@@ -33,14 +36,19 @@ class ProviderButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(Sizes.fieldRadius),
           border: filled ? null : Border.all(color: Palette.line),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            mark,
-            const SizedBox(width: Sizes.glyphGap),
-            Text(label, style: filled ? Fonts.providerOn : Fonts.provider),
-          ],
-        ),
+        child: busy
+            ? Spinner(dark: filled)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  mark,
+                  const SizedBox(width: Sizes.glyphGap),
+                  Text(
+                    label,
+                    style: filled ? Fonts.providerOn : Fonts.provider,
+                  ),
+                ],
+              ),
       ),
     );
   }

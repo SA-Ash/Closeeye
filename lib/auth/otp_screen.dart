@@ -7,6 +7,10 @@ import '../setup/widgets/progress_header.dart';
 import '../theme/fonts.dart';
 import '../theme/palette.dart';
 import '../theme/sizes.dart';
+import 'api/auth_api.dart';
+import 'api/auth_scope.dart';
+import 'api/dest.dart';
+import 'api/session.dart';
 import 'config.dart';
 import 'identity.dart';
 import 'widgets/aside_row.dart';
@@ -15,21 +19,15 @@ import 'widgets/cta_button.dart';
 import 'widgets/otp_boxes.dart';
 import 'widgets/resend_row.dart';
 
-enum OtpChannel { sms, email }
-
 class OtpScreen extends StatefulWidget {
   const OtpScreen({
     super.key,
-    required this.channel,
     required this.dest,
     required this.onVerified,
-    this.dial = Auth.dialCode,
     this.step,
   });
 
-  final OtpChannel channel;
-  final String dest;
-  final String dial;
+  final Dest dest;
   final ValueChanged<Identity> onVerified;
 
   /// Set when this sits inside setup rather than sign-in, so the screen
@@ -44,10 +42,11 @@ class _OtpScreenState extends State<OtpScreen> {
   final TextEditingController _code = TextEditingController();
   final FocusNode _node = FocusNode();
   final GlobalKey<ResendRowState> _resend = GlobalKey<ResendRowState>();
-  bool _error = false;
+  bool _busy = false;
+  String? _error;
   String _bad = '';
 
-  bool get _mail => widget.channel == OtpChannel.email;
+  bool get _mail => widget.dest.mail;
 
   @override
   void initState() {
@@ -68,7 +67,7 @@ class _OtpScreenState extends State<OtpScreen> {
   }
 
   void _sync() {
-    if (_error && _code.text != _bad) _error = false;
+    if (_error != null && _code.text != _bad) _error = null;
     setState(() {});
   }
 
@@ -82,13 +81,14 @@ class _OtpScreenState extends State<OtpScreen> {
 
   int get _left => Auth.codeLen - _code.text.length;
   bool get _full => _left == 0;
-  bool get _ready => _full && !_error;
+  bool get _ready => _full && _error == null;
 
   String get _pretty {
-    if (_mail) return widget.dest;
-    final String p = widget.dest;
-    if (p.length != Auth.phoneLen) return '${widget.dial} $p';
-    return '${widget.dial} ${p.substring(0, 5)} ${p.substring(5)}';
+    if (_mail) return widget.dest.value;
+    final String p = widget.dest.value;
+    final String d = widget.dest.dial;
+    if (p.length != Auth.phoneLen) return '$d $p';
+    return '$d ${p.substring(0, 5)} ${p.substring(5)}';
   }
 
   String get _arrival => _mail
@@ -96,45 +96,72 @@ class _OtpScreenState extends State<OtpScreen> {
       : '. It arrives within a minute.';
 
   String get _status {
-    if (_error) return "The code doesn't match. Try again";
+    final String? wrong = _error;
+    if (wrong != null) return wrong;
+    if (_busy) return 'Checking that code';
     if (_full) return 'All six in. Ready to verify.';
     if (_left == Auth.codeLen) return 'Waiting for all six digits';
     if (_left == 1) return 'Waiting for the last digit';
     return 'Waiting for the last $_left digits';
   }
 
-  Identity get _identity => _mail
+  Identity _identity(Account who) => _mail
       ? Identity(
           route: AuthRoute.email,
-          email: widget.dest,
-          name: Identity.nameFromEmail(widget.dest),
+          email: who.email ?? widget.dest.value,
+          name: who.name ?? Identity.nameFromEmail(widget.dest.value),
         )
-      : Identity(route: AuthRoute.phone, phone: widget.dest, dial: widget.dial);
+      : Identity(
+          route: AuthRoute.phone,
+          phone: widget.dest.value,
+          dial: widget.dest.dial,
+          name: who.name,
+        );
 
-  void _verify() {
-    if (!_ready) return;
-    if (_code.text != Auth.devCode) {
+  Future<void> _verify() async {
+    if (!_ready || _busy) return;
+    final AuthApi api = AuthScope.of(context);
+    setState(() => _busy = true);
+
+    try {
+      final Session got = await api.checkCode(widget.dest, _code.text);
+      if (!mounted) return;
+      HapticFeedback.selectionClick();
+      _node.unfocus();
+      TextInput.finishAutofillContext();
+      widget.onVerified(_identity(got.account));
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
       HapticFeedback.heavyImpact();
       setState(() {
         _bad = _code.text;
-        _error = true;
+        _error = e.message;
       });
-      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    HapticFeedback.selectionClick();
-    _node.unfocus();
-    TextInput.finishAutofillContext();
-    widget.onVerified(_identity);
   }
 
-  void _again() {
+  /// Resending asks the server for a new code, which retires the old one.
+  Future<void> _again() async {
+    if (_busy) return;
+    final AuthApi api = AuthScope.of(context);
     HapticFeedback.selectionClick();
     setState(() {
-      _error = false;
+      _error = null;
       _bad = '';
+      _busy = true;
     });
     _code.clear();
-    _node.requestFocus();
+
+    try {
+      await api.sendCode(widget.dest);
+      if (mounted) _node.requestFocus();
+    } on AuthFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -213,13 +240,13 @@ class _OtpScreenState extends State<OtpScreen> {
                   OtpBoxes(
                     ctrl: _code,
                     node: _node,
-                    error: _error,
+                    error: _error != null,
                     onFilled: (_) => HapticFeedback.selectionClick(),
                   ),
                   const SizedBox(height: Sizes.labelGap + 4),
                   Text(
                     _status,
-                    style: _error
+                    style: _error != null
                         ? Fonts.hint.copyWith(color: Palette.danger)
                         : Fonts.hint,
                   ),
@@ -227,6 +254,7 @@ class _OtpScreenState extends State<OtpScreen> {
                   CtaButton(
                     label: 'Verify and continue',
                     ready: _ready,
+                    busy: _busy,
                     onTap: _verify,
                   ),
                   const SizedBox(height: Sizes.linkGap),

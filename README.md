@@ -72,6 +72,72 @@ and looking at them, not by taste:
 - `fade = 2.2` on the copy — gone by 45% of travel. Anything gentler leaves two
   headlines legible at once and they double-strike into grey.
 
+## Auth
+
+There is a server now: `server/`, Node and Postgres. See `server/README.md`
+for what it does and why, and `SETUP.md` for the accounts you have to create.
+Nothing needs creating to run it — codes print to the server log until a real
+provider is configured.
+
+Everything the app can do with a session is the seven methods on `AuthApi` —
+six for signing in, and `send` for every authenticated request after that. The
+screens never touch HTTP or a provider SDK, which is what lets the whole flow
+run under test: `CloseEyeApp(api: FakeAuthApi())` puts a fake at the root and
+the same taps drive it with no server and no native sheet. `FakeAuthApi`
+answers to `Auth.devCode`, which is the code the screens were built against
+before there was anything behind them.
+
+`Auth.devCode` is now only reachable through that fake. The real screens ask
+the server, and the error they show is the sentence the server sent — there is
+no second copy of "that code doesn't match" in the client to drift out of step
+with the first.
+
+**The provider's token is used once, at the door.** Google and Apple prove who
+someone is; the session the app then holds is ours. That is what lets phone,
+email, Google and Apple all end up in the same state, and it is why signing in
+does not depend on Google being reachable a week later.
+
+**Tokens go in the Keychain and the Android Keystore**, never
+SharedPreferences, which is plain text on disk. `SecureVault` is the real one;
+`MemoryVault` is what the tests use, since there is no Keychain under
+`flutter test`.
+
+**A session is treated as spent a minute before it truly expires**, so a
+request cannot leave holding a token that dies while it is in flight.
+`HttpAuthApi.send` renews once on a 401 and sends the request again — one
+retry, never a loop.
+
+**Only one refresh runs at a time.** Refresh tokens rotate, so a second
+concurrent attempt would present a token the first has already spent, and the
+server correctly reads that as theft and revokes everything. `_renewing` holds
+the single in-flight future for every caller to wait on.
+
+**`_Root` decides what the app opens on**, from whether there is a session on
+the device. Signed in with a name, straight into the shell; signed in without
+one, back onto Details, because a space that greets you by a name nobody has
+is worse than the step you skipped. Nothing stored, onboarding, as before.
+
+A number already on the account comes back **proved** — the phone field stays
+locked. That is not a guess: the server only ever writes a number to `users`
+from a route that verified it, so its presence is the proof.
+
+**Not knowing is not the same as being signed out.** If the server cannot be
+reached while checking, `_Root` offers to try again and keeps the tokens.
+Signing someone out because their train went into a tunnel is not something
+they can undo — they would have to find their phone and wait for a code.
+`restore()` returns null only when the server actually refuses.
+
+Two things left open, both deliberately:
+
+- **`EmailScreen` is not reachable.** The email route works — server, client
+  and `Dest.mail` all handle it — but no screen leads to that screen. Adding a
+  "Continue with email" to sign-in is a design decision about the frame, so it
+  is left alone.
+- **Only auth persists.** `users` holds who someone is. Members, spaces and
+  letters are still rebuilt in memory on every launch; that is the backend
+  work that comes next, and `server/HANDOFF.md` is written for whoever picks
+  it up.
+
 ## Placeholders
 
 - `Plate` stands in for real artwork. Swap the `CustomPaint` for an `Image` and

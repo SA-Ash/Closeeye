@@ -69,4 +69,20 @@ abstract final class DialCodes {
 
   static DialCode byDial(String dial) =>
       all.firstWhere((DialCode c) => c.dial == dial, orElse: () => initial);
+
+  /// Pulls `+919876543210` back apart into `+91` and `9876543210`.
+  ///
+  /// Longest prefix wins, because `+1` is a prefix of nothing but `+65` and
+  /// `+6` would collide if the list were walked in its own order. Anything
+  /// that matches no code at all is left whole under [initial], which is
+  /// visible and editable rather than silently truncated.
+  static (DialCode, String) split(String e164) {
+    DialCode? best;
+    for (final DialCode c in all) {
+      if (!e164.startsWith(c.dial)) continue;
+      if (best == null || c.dial.length > best.dial.length) best = c;
+    }
+    if (best == null) return (initial, e164.replaceFirst('+', ''));
+    return (best, e164.substring(best.dial.length));
+  }
 }

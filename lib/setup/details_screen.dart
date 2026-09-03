@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/fade_route.dart';
+import '../auth/api/auth_api.dart';
+import '../auth/api/auth_scope.dart';
+import '../auth/api/dest.dart';
 import '../auth/config.dart';
 import '../auth/dial_codes.dart';
 import '../auth/identity.dart';
 import '../auth/otp_screen.dart';
 import '../auth/widgets/cta_button.dart';
+import '../auth/widgets/notice.dart';
 import '../auth/widgets/phone_field.dart';
 import '../theme/fonts.dart';
 import '../theme/palette.dart';
@@ -38,6 +42,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
     text: widget.profile.phone,
   );
   late DialCode _code = DialCodes.byDial(widget.profile.dial);
+
+  bool _busy = false;
+  String? _error;
 
   Identity get _id => widget.profile.identity;
 
@@ -79,8 +86,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
   /// here, once there is a name and a number to send it about.
   String get _cta => _verify ? 'Send me a code' : 'Continue';
 
-  void _next() {
-    if (!_ready) return;
+  Future<void> _next() async {
+    if (!_ready || _busy) return;
+    final AuthApi api = AuthScope.of(context);
+    final NavigatorState nav = Navigator.of(context);
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
     widget.profile
@@ -88,21 +97,34 @@ class _DetailsScreenState extends State<DetailsScreen> {
       ..phone = _id.lockedPhone ? widget.profile.phone : _phone.text
       ..dial = _id.lockedPhone ? widget.profile.dial : _code.dial;
 
-    if (_verify) {
-      Navigator.of(context).push(
+    if (!_verify) {
+      _toPlace();
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    try {
+      final Dest to = Dest.sms(dial: _code.dial, value: _phone.text);
+      await api.sendCode(to);
+      if (!mounted) return;
+      nav.push(
         FadeRoute<void>(
           child: OtpScreen(
-            channel: OtpChannel.sms,
-            dest: _phone.text,
-            dial: _code.dial,
+            dest: to,
             step: SetupStep.verify,
             onVerified: (_) => _toPlace(),
           ),
         ),
       );
-      return;
+    } on AuthFailure catch (e) {
+      if (mounted) setState(() => _error = e.quiet ? null : e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    _toPlace();
   }
 
   void _toPlace() {
@@ -204,7 +226,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   ),
                   child: Column(
                     children: <Widget>[
-                      CtaButton(label: _cta, ready: _ready, onTap: _next),
+                      CtaButton(
+                        label: _cta,
+                        ready: _ready,
+                        busy: _busy,
+                        onTap: _next,
+                      ),
+                      Notice(text: _error),
                       const SizedBox(height: Sizes.footerGap),
                       SizedBox(
                         height: Sizes.footerH,

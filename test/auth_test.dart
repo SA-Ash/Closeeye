@@ -1,4 +1,5 @@
 import 'package:closeeye_family/app/app.dart';
+import 'package:closeeye_family/auth/api/fake_auth_api.dart';
 import 'package:closeeye_family/auth/config.dart';
 import 'package:closeeye_family/setup/widgets/progress_header.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +15,7 @@ Future<void> _toSignIn(WidgetTester t) async {
     ..physicalSize = const Size(390 * 3, 844 * 3)
     ..devicePixelRatio = 3;
   addTearDown(t.view.reset);
-  await t.pumpWidget(const CloseEyeApp());
+  await t.pumpWidget(CloseEyeApp(api: FakeAuthApi()));
   await t.pumpAndSettle();
   await t.tap(find.text('Skip'));
   await t.pumpAndSettle();

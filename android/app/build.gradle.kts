@@ -6,7 +6,14 @@ plugins {
 
 android {
     namespace = "com.closeeye.closeeye_family"
-    compileSdk = flutter.compileSdkVersion
+
+    // Pinned rather than flutter.compileSdkVersion, which is 36 on this
+    // Flutter release. flutter_secure_storage compiles against 37 and refuses
+    // to be consumed by anything older, so the app has to meet it.
+    //
+    // Compiling against 37 only makes newer APIs visible. targetSdk below is
+    // untouched, so no runtime behaviour changes.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

@@ -10,12 +10,17 @@ import '../theme/palette.dart';
 import '../theme/sizes.dart';
 import '../setup/details_screen.dart';
 import '../setup/profile.dart';
+import 'api/auth_api.dart';
+import 'api/auth_scope.dart';
+import 'api/dest.dart';
+import 'api/session.dart';
 import 'config.dart';
 import 'dial_codes.dart';
 import 'identity.dart';
 import 'otp_screen.dart';
 import 'widgets/brand_marks.dart';
 import 'widgets/cta_button.dart';
+import 'widgets/notice.dart';
 import 'widgets/phone_field.dart';
 import 'widgets/provider_button.dart';
 import 'widgets/rule.dart';
@@ -32,6 +37,11 @@ class SignInScreen extends StatefulWidget {
 class _SignInScreenState extends State<SignInScreen> {
   final TextEditingController _phone = TextEditingController();
   DialCode _code = DialCodes.initial;
+
+  /// Which control is waiting on the network, so only that one shows a
+  /// spinner and the rest go quiet rather than all three looking busy.
+  AuthRoute? _busy;
+  String? _error;
 
   @override
   void initState() {
@@ -50,6 +60,17 @@ class _SignInScreenState extends State<SignInScreen> {
   void _sync() => setState(() {});
 
   bool get _ready => _phone.text.length == Auth.phoneLen;
+  bool get _idle => _busy == null;
+
+  Dest get _dest => Dest.sms(dial: _code.dial, value: _phone.text);
+
+  void _fail(Object e) {
+    if (!mounted) return;
+    final AuthFailure f = e is AuthFailure
+        ? e
+        : const AuthFailure('Something went wrong. Try again.');
+    setState(() => _error = f.quiet ? null : f.message);
+  }
 
   void _toDetails(Identity id) {
     Navigator.of(context).push(
@@ -62,26 +83,63 @@ class _SignInScreenState extends State<SignInScreen> {
     );
   }
 
-  void _send() {
-    if (!_ready) return;
+  /// The code is asked for here rather than on the next screen, so a number
+  /// the server rejects is reported under the field that holds it instead of
+  /// on a screen that is already claiming a code is on its way.
+  Future<void> _send() async {
+    if (!_ready || !_idle) return;
+    final AuthApi api = AuthScope.of(context);
+    final NavigatorState nav = Navigator.of(context);
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
-    Navigator.of(context).push(
-      FadeRoute<void>(
-        child: OtpScreen(
-          channel: OtpChannel.sms,
-          dest: _phone.text,
-          dial: _code.dial,
-          onVerified: _toDetails,
+    setState(() {
+      _busy = AuthRoute.phone;
+      _error = null;
+    });
+
+    try {
+      final Dest to = _dest;
+      await api.sendCode(to);
+      if (!mounted) return;
+      nav.push(
+        FadeRoute<void>(
+          child: OtpScreen(dest: to, onVerified: _toDetails),
         ),
-      ),
-    );
+      );
+    } on AuthFailure catch (e) {
+      _fail(e);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
   }
 
-  void _oauth(AuthRoute route) {
+  Future<void> _oauth(AuthRoute route) async {
+    if (!_idle) return;
+    final AuthApi api = AuthScope.of(context);
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
-    _toDetails(Identity(route: route, name: Auth.stubName));
+    setState(() {
+      _busy = route;
+      _error = null;
+    });
+
+    try {
+      final Session got = route == AuthRoute.apple
+          ? await api.apple()
+          : await api.google();
+      if (!mounted) return;
+      _toDetails(
+        Identity(
+          route: route,
+          name: got.account.name,
+          email: got.account.email,
+        ),
+      );
+    } on AuthFailure catch (e) {
+      _fail(e);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
   }
 
   @override
@@ -142,6 +200,7 @@ class _SignInScreenState extends State<SignInScreen> {
                               label: 'Continue with Apple',
                               mark: const AppleMark(),
                               filled: true,
+                              busy: _busy == AuthRoute.apple,
                               onTap: () => _oauth(AuthRoute.apple),
                             ),
                             const SizedBox(height: Sizes.stackGap),
@@ -149,6 +208,7 @@ class _SignInScreenState extends State<SignInScreen> {
                           ProviderButton(
                             label: 'Continue with Google',
                             mark: const GoogleMark(),
+                            busy: _busy == AuthRoute.google,
                             onTap: () => _oauth(AuthRoute.google),
                           ),
 
@@ -165,8 +225,10 @@ class _SignInScreenState extends State<SignInScreen> {
                           CtaButton(
                             label: 'Send me a code',
                             ready: _ready,
+                            busy: _busy == AuthRoute.phone,
                             onTap: _send,
                           ),
+                          Notice(text: _error),
                           const SizedBox(height: Sizes.ruleGap),
                           const Spacer(),
                           const Text(

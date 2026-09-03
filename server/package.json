@@ -1,0 +1,31 @@
+{
+  "name": "closeeye-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/index.ts",
+    "build": "tsc",
+    "start": "node --env-file=.env dist/index.js",
+    "check": "tsc --noEmit",
+    "db:generate": "node --env-file=.env node_modules/.bin/drizzle-kit generate",
+    "db:migrate": "node --env-file=.env node_modules/.bin/drizzle-kit migrate",
+    "db:studio": "node --env-file=.env node_modules/.bin/drizzle-kit studio",
+    "test": "node --env-file=.env --env-file=.env.test --import tsx --test --test-concurrency=1 test/*.test.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.1.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "drizzle-orm": "^0.44.6",
+    "fastify": "^5.6.1",
+    "jose": "^6.1.0",
+    "postgres": "^3.4.7",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.0",
+    "drizzle-kit": "^0.31.5",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

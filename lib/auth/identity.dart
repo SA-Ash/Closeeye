@@ -12,6 +12,28 @@ class Identity {
     this.dial,
   });
 
+  /// Rebuilt from an account that was already signed in, where the route
+  /// they originally used is not recorded and does not matter.
+  ///
+  /// A number on the account is treated as proved, because the server only
+  /// ever writes one there from a route that verified it — either an SMS
+  /// code, or the code sent during setup. So the phone field stays locked on
+  /// the way back in, exactly as it would have been on the way through.
+  factory Identity.resumed({
+    required String? name,
+    required String? email,
+    required String? dial,
+    required String? phone,
+  }) => Identity(
+    route: phone != null
+        ? AuthRoute.phone
+        : (email != null ? AuthRoute.email : AuthRoute.google),
+    name: name,
+    email: email,
+    dial: dial,
+    phone: phone,
+  );
+
   final AuthRoute route;
   final String? name;
   final String? phone;

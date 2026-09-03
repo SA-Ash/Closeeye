@@ -1,4 +1,5 @@
 import 'package:closeeye_family/app/app.dart';
+import 'package:closeeye_family/auth/api/fake_auth_api.dart';
 import 'package:closeeye_family/onboarding/slides.dart';
 import 'package:closeeye_family/onboarding/widgets/step_bar.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +18,7 @@ void main() {
       ..physicalSize = size
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const CloseEyeApp());
+    await tester.pumpWidget(CloseEyeApp(api: FakeAuthApi()));
     await tester.pumpAndSettle();
   }
 

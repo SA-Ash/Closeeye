@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Written by scripts/tunnel.sh — a new address every run.
+dart_defines.tunnel.json
